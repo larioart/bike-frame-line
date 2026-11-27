@@ -18,12 +18,14 @@ class Robot(ABC):     # base class for all stations, each stage adds its own pro
         self.name = name
         self.cycle_time = cycle_time  # time steps needed for one part
         self.accepts = accepts        # stage of the parts this robot can take
-        self.state = "waiting"        # waiting / working
+        self.state = "waiting"        # waiting / working / broken
         self.finished_count = 0
         # parts waiting in front of the robot, list that shrinks and expands
         self._queue = []
         self._current_part = None
         self._time_left = 0           # all in starting state
+        self.downtime = 0             # time steps spent broken
+        self._repair_left = 0         # time steps until the repair is done
 
     def add_to_queue(self, part):
         if part.stage != self.accepts:  # checks whether part is in correct stage
@@ -37,6 +39,15 @@ class Robot(ABC):     # base class for all stations, each stage adds its own pro
     def tick(self, dt):
         # Move the robot forward by dt time steps.
         # Returns the part if it was finished in this step, otherwise None.
+
+        # a broken robot does nothing, it only waits for the repair
+        if self.state == "broken":
+            self._repair_left -= dt
+            self.downtime += dt
+            if self._repair_left <= 0:
+                self.state = "waiting"
+            return None
+
         # a free robot takes the first part from the queue
         if self.state == "waiting" and len(self._queue) > 0:
             self._current_part = self._queue.pop(0)
@@ -47,11 +58,11 @@ class Robot(ABC):     # base class for all stations, each stage adds its own pro
         if self.state == "working":
             self._time_left -= dt
             if self._time_left <= 0:  # has the countdown finished?
-                self.process(self._current_part)
                 finished_part = self._current_part
                 self._current_part = None
                 self.finished_count += 1
                 self.state = "waiting"
+                self.process(finished_part)  # last, so the robot can break down in it
         return finished_part
 
     @abstractmethod
@@ -71,3 +82,40 @@ class Cutter(Robot):
 
     def process(self, part):
         part.stage = "cut"
+
+
+class Welder(Robot):
+    # Welds the cut tubes together. After every 5th frame it breaks down.
+
+    def __init__(self):
+        super().__init__("Welder", 3, "cut")
+        self._repair_time = 3  # how long one repair takes
+
+    def process(self, part):
+        part.stage = "welded"
+        if self.finished_count % 5 == 0:  # every 5th frame
+            self.state = "broken"
+            self._repair_left = self._repair_time
+
+
+class Painter(Robot):
+    # Paints the welded frames. It is the slowest station.
+
+    def __init__(self):
+        super().__init__("Painter", 4, "welded")
+
+    def process(self, part):
+        part.stage = "painted"
+
+
+class Inspector(Robot):
+    # Checks the painted frames. Every 6th frame is rejected as defective.
+
+    def __init__(self):
+        super().__init__("Inspector", 2, "painted")
+
+    def process(self, part):
+        if self.finished_count % 6 == 0:  # every 6th frame
+            part.stage = "rejected"
+        else:
+            part.stage = "approved"
