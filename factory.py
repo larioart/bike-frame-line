@@ -62,7 +62,8 @@ class Robot(ABC):     # base class for all stations, each stage adds its own pro
                 self._current_part = None
                 self.finished_count += 1
                 self.state = "waiting"
-                self.process(finished_part)  # last, so the robot can break down in it
+                # last, so the robot can break down in it
+                self.process(finished_part)
         return finished_part
 
     @abstractmethod
@@ -119,3 +120,44 @@ class Inspector(Robot):
             part.stage = "rejected"
         else:
             part.stage = "approved"
+
+
+class ProductionLine:
+    # The whole line: holds the robots and the frames and moves frames between stations.
+
+    def __init__(self, frame_count):
+        # the robots in the order of the production process
+        self.robots = [Cutter(), Welder(), Painter(), Inspector()]
+        self.parts = []
+        self.time = 0
+        self.log = []  # one text line for every finished step
+
+        # all raw frames wait in front of the first robot
+        for i in range(1, frame_count + 1):
+            part = Part(i)
+            self.parts.append(part)
+            self.robots[0].add_to_queue(part)
+
+    def step(self):
+        # One time step of the whole line, every robot gets one tick.
+        self.time += 1
+        for i in range(len(self.robots)):
+            robot = self.robots[i]
+            done = robot.tick(1)
+            if done is not None:
+                self.log.append(f"t={self.time}: {robot.name} finished {done}")
+                # pass the frame to the next robot, the last robot has none
+                if i + 1 < len(self.robots):
+                    self.robots[i + 1].add_to_queue(done)
+
+    def is_finished(self):
+        # the line is done when every frame is either approved or rejected
+        for part in self.parts:
+            if part.stage != "approved" and part.stage != "rejected":
+                return False
+        return True
+
+    def run(self):
+        # keep stepping until all frames are finished
+        while not self.is_finished():
+            self.step()
