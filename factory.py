@@ -26,6 +26,7 @@ class Robot(ABC):     # base class for all stations, each stage adds its own pro
         self._time_left = 0           # all in starting state
         self.downtime = 0             # time steps spent broken
         self._repair_left = 0         # time steps until the repair is done
+        self.max_queue = 0            # longest queue seen in front of the robot
 
     def add_to_queue(self, part):
         if part.stage != self.accepts:  # checks whether part is in correct stage
@@ -150,6 +151,11 @@ class ProductionLine:
                 if i + 1 < len(self.robots):
                     self.robots[i + 1].add_to_queue(done)
 
+        # remember the longest queue in front of each robot
+        for robot in self.robots:
+            if robot.queue_length() > robot.max_queue:
+                robot.max_queue = robot.queue_length()
+
     def is_finished(self):
         # the line is done when every frame is either approved or rejected
         for part in self.parts:
@@ -161,3 +167,37 @@ class ProductionLine:
         # keep stepping until all frames are finished
         while not self.is_finished():
             self.step()
+
+    def count_stage(self, stage):
+        # how many frames are in the given stage
+        count = 0
+        for part in self.parts:
+            if part.stage == stage:
+                count += 1
+        return count
+
+    def print_statistics(self):
+        if self.time == 0:  # nothing ran, and we must not divide by zero
+            print("No simulation was run.")
+            return
+
+        approved = self.count_stage("approved")
+        rejected = self.count_stage("rejected")
+        success_rate = approved / len(self.parts) * 100
+
+        print("--- Statistics ---")
+        print(f"Total time: {self.time}")
+        print(f"Approved: {approved}, rejected: {rejected}")
+        print(f"Inspection success rate: {success_rate:.1f} %")
+
+        # the bottleneck is the robot that spent the most time working
+        bottleneck = self.robots[0]
+        for robot in self.robots:
+            busy_time = robot.finished_count * robot.cycle_time
+            usage = busy_time / self.time * 100
+            print(f"{robot.name}: finished {robot.finished_count}, "
+                  f"downtime {robot.downtime}, longest queue {robot.max_queue}, "
+                  f"busy {usage:.0f} %")
+            if busy_time > bottleneck.finished_count * bottleneck.cycle_time:
+                bottleneck = robot
+        print(f"Bottleneck: {bottleneck.name}")
